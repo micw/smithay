@@ -11,7 +11,7 @@ use _session_lock::ext_session_lock_surface_v1::{Error, ExtSessionLockSurfaceV1,
 use tracing::trace_span;
 use wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1;
 use wayland_protocols::ext::session_lock::v1::server::{self as _session_lock, ext_session_lock_surface_v1};
-use wayland_server::protocol::wl_surface::WlSurface;
+use wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface};
 use wayland_server::{Client, DataInit, DisplayHandle, Resource, Weak};
 
 use crate::wayland::Dispatch2;
@@ -25,6 +25,10 @@ pub struct ExtLockSurfaceUserData {
     // cycle.
     pub(crate) surface: Weak<WlSurface>,
     pub(super) done: Arc<AtomicBool>,
+    // The output this lock surface was created for. It is released when the lock surface is
+    // destroyed, so the client may create a new lock surface for the same output.
+    pub(super) output: WlOutput,
+    pub(super) locked_outputs: Arc<Mutex<Vec<WlOutput>>>,
 }
 
 impl<D> Dispatch2<ExtSessionLockSurfaceV1, D> for ExtLockSurfaceUserData
@@ -77,6 +81,11 @@ where
         _client: wayland_server::backend::ClientId,
         _resource: &ExtSessionLockSurfaceV1,
     ) {
+        self.locked_outputs
+            .lock()
+            .unwrap()
+            .retain(|output| output != &self.output);
+
         if let Ok(surface) = self.surface.upgrade() {
             compositor::with_states(&surface, |states| {
                 let mut attributes = states
